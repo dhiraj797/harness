@@ -14,6 +14,11 @@ back, and repeats until there's an answer.
 (checks your data, follows rules, keeps an audit trail). It's the quickest way to
 show non-technical people why the harness matters.
 
+Below the comparison, the **audit trail** lists every step the harness took. Each step
+has a plain-English note and, beside it, **the real Python code that ran** for that step.
+The snippets are read from the source files at runtime (`harness/code_view.py`), and a
+test fails if they ever stop matching the code.
+
 ![compare mode](docs/compare.png)
 
 ## What it demonstrates
