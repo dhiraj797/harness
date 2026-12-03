@@ -9,6 +9,13 @@ back, and repeats until there's an answer.
 
 ![screenshot](docs/screenshot.png)
 
+**⚖️ Compare mode** (the default) runs the same question twice, side by side:
+*AI alone* (no tools, no rules, so the answer is marked **unverified**) vs *AI + harness*
+(checks your data, follows rules, keeps an audit trail). It's the quickest way to
+show non-technical people why the harness matters.
+
+![compare mode](docs/compare.png)
+
 ## What it demonstrates
 
 | Harness feature | Where it is in the code | Try this |
