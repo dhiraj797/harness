@@ -40,7 +40,7 @@ ws: Workspace = st.session_state.workspace
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
     st.header("⚙️ Harness switches")
-    st.caption("Same model, different harness. Flip these and compare the results.")
+    st.caption("Same model, different harness. In Compare mode the left side has no harness and the right side has the full harness. Effort applies to both sides.")
     config = HarnessConfig(
         use_tools=st.toggle("Tools", value=True, help="Without tools, the model can't see your files and must guess."),
         use_system_prompt=st.toggle("System prompt", value=True, help="Standing instructions: use tools, never guess numbers."),
@@ -75,7 +75,7 @@ with st.sidebar:
 st.title("🧪 Harness Playground")
 st.write(
     "The **model** only turns text into text. The **harness** around it runs the loop, "
-    "provides tools, enforces safety and sets limits. Watch every step on the right."
+    "provides tools, enforces safety and sets limits. Watch every step it takes."
 )
 
 provider = provider_name()
@@ -94,38 +94,102 @@ task = st.text_area(
     height=80,
 )
 
+mode = st.radio(
+    "Mode",
+    ["⚖️ Compare: AI alone vs AI + harness", "🔧 Single run (uses the sidebar switches)"],
+    horizontal=True,
+)
+compare = mode.startswith("⚖️")
+
+
+def run_and_show(cfg: HarnessConfig, answer_box, trace_box=None, verified: bool = True) -> RunStats:
+    """Run the agent once, updating the answer box and the trace as it goes.
+
+    Answers from the model alone are shown in yellow as "unverified",
+    because nothing checked them against the real data.
+    """
+    stats = RunStats()
+    answer_box.info("Working…")
+    for event in run_agent(make_client(), model_name(), task, ws, cfg, stats):
+        stats.events.append(event)
+        if event.kind == "answer" and verified:
+            answer_box.success(event.detail or "(empty answer)")
+        elif event.kind == "answer":
+            answer_box.warning("**Unverified answer**\n\n" + (event.detail or "(empty answer)"))
+        elif event.kind in ("stopped", "error"):
+            answer_box.error(f"{event.title}. {event.detail}")
+        if trace_box is not None:
+            label = f"{ICONS[event.kind]} Step {event.step} · {event.title}"
+            with trace_box.expander(label, expanded=event.kind in ("blocked", "error")):
+                st.text(event.detail or "—")
+    st.session_state.runs.insert(0, (task, cfg, stats))
+    return stats
+
+
+def scorecard(stats: RunStats) -> None:
+    looked = f"Yes, {stats.tool_calls} time(s)" if stats.tool_calls else "No"
+    blocked = sum(e.kind == "blocked" for e in stats.events)
+    st.markdown(
+        f"- **Checked your data:** {looked}\n"
+        f"- **Risky actions blocked:** {blocked}\n"
+        f"- **Audit trail:** {'Yes, every step below' if stats.tool_calls else 'None'}\n"
+        f"- **Cost:** {stats.input_tokens + stats.output_tokens:,} tokens"
+    )
+
+
 run_clicked = st.button("Run agent ▶", type="primary")
 if run_clicked and not task.strip():
     st.warning("Type a task or pick an example first.")
+
+elif run_clicked and compare:
+    # Same model, same question. The only difference is the harness.
+    alone_cfg = HarnessConfig(use_tools=False, use_system_prompt=False, safety_checks=False, max_steps=1, effort=config.effort)
+    harness_cfg = HarnessConfig(max_steps=config.max_steps, effort=config.effort)
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.subheader("🤖 AI alone")
+        st.caption("The model by itself: no access to your files, no rules, no safety checks.")
+        alone_answer = st.empty()
+        alone_score = st.container()
+    with right:
+        st.subheader("🛡️ AI + harness")
+        st.caption("The same model with tools, instructions, safety checks and an audit trail.")
+        harness_answer = st.empty()
+        harness_score = st.container()
+        st.markdown("**🔍 Audit trail**")
+        harness_trace = st.container()
+
+    with left:
+        alone_stats = run_and_show(alone_cfg, alone_answer, verified=False)  # no trace: one call, no tools
+        with alone_score:
+            scorecard(alone_stats)
+    with right:
+        harness_stats = run_and_show(harness_cfg, harness_answer, harness_trace)
+        with harness_score:
+            scorecard(harness_stats)
+
+    st.info(
+        "**Same model, same question.** The difference is the harness: the software around the "
+        "model that gives it access to the right data, sets the rules, blocks risky actions "
+        "and records everything it did."
+    )
+
 elif run_clicked:
-    stats = RunStats()
-    left, right = st.columns([1, 1])
+    left, right = st.columns(2)
     with right:
         st.subheader("🔍 Harness trace")
         trace_box = st.container()
     with left:
         st.subheader("💬 Answer")
         answer_box = st.empty()
-        answer_box.info("Agent is working…")
-
-    with trace_box:
-        for event in run_agent(make_client(), model_name(), task, ws, config, stats):
-            stats.events.append(event)
-            label = f"{ICONS[event.kind]} Step {event.step} · {event.title}"
-            if event.kind == "answer":
-                answer_box.success(event.detail or "(empty answer)")
-            elif event.kind in ("stopped", "error"):
-                answer_box.error(f"{event.title}. {event.detail}")
-            with st.expander(label, expanded=event.kind in ("blocked", "error")):
-                st.text(event.detail or "—")
+    stats = run_and_show(config, answer_box, trace_box)
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Model calls", stats.model_calls)
     m2.metric("Tool calls", stats.tool_calls)
     m3.metric("Input tokens", f"{stats.input_tokens:,}")
     m4.metric("Output tokens", f"{stats.output_tokens:,}")
-
-    st.session_state.runs.insert(0, (task, config, stats))
 
 # ---------------------------------------------------------------- history
 if st.session_state.runs:
