@@ -1,0 +1,41 @@
+# Runs the tests, then deploys the app to Azure App Service.
+# Triggers: every push to the main branch, or manually from the "Actions" tab.
+#
+# One-time setup (see README.md, "Deploy to Azure"):
+#   - Repository VARIABLE  AZURE_WEBAPP_NAME             = your App Service name
+#   - Repository SECRET    AZURE_WEBAPP_PUBLISH_PROFILE  = the publish profile XML
+
+name: Test and deploy to Azure
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  deploy:
+    needs: test # only deploy if the tests passed
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to Azure App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: .

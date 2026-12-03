@@ -1,0 +1,11 @@
+[server]
+# Uploads are capped at 5 MB (the app also checks this itself).
+maxUploadSize = 5
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Hide Streamlit's developer menu and "Deploy" button from visitors.
+toolbarMode = "minimal"
