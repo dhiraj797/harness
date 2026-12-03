@@ -134,3 +134,23 @@ def test_tool_errors_go_back_to_the_model():
     run(client)
     result = client.requests[1]["messages"][-1]["content"][0]
     assert result["is_error"] is True
+
+
+# ---------------------------------------------------------------- code view
+def test_every_step_has_real_code():
+    """Each audit-trail step must map to code that really exists in the source files."""
+    from harness.agent import Event
+    from harness.code_view import code_for
+    from harness.tools import TOOL_DEFINITIONS
+
+    events = [Event("thinking", "Model is thinking"), Event("answer", "Final answer"),
+              Event("blocked", "Harness BLOCKED delete_file"), Event("stopped", "Step limit reached (3)"),
+              Event("stopped", "The model declined this request"), Event("error", "Rate limited")]
+    for tool in TOOL_DEFINITIONS:
+        events += [Event("tool_call", f"Model asked for: {tool['name']}"),
+                   Event("tool_result", f"Harness ran {tool['name']}")]
+    for event in events:
+        filename, code = code_for(event)
+        assert code.strip(), event
+    assert "def csv_query" in code_for(Event("tool_result", "Harness ran csv_query"))[1]
+    assert "DANGEROUS_TOOLS" in code_for(Event("blocked", "Harness BLOCKED delete_file"))[1]

@@ -6,6 +6,7 @@ Run locally with:   streamlit run app.py
 import streamlit as st
 
 from harness.agent import HarnessConfig, RunStats, run_agent
+from harness.code_view import code_for, explain
 from harness.llm import make_client, model_name, provider_name
 from harness.workspace import MAX_FILE_BYTES, Workspace
 
@@ -102,7 +103,9 @@ mode = st.radio(
 compare = mode.startswith("⚖️")
 
 
-def run_and_show(cfg: HarnessConfig, answer_box, trace_box=None, verified: bool = True) -> RunStats:
+def run_and_show(
+    cfg: HarnessConfig, answer_box, trace_box=None, verified: bool = True, show_code: bool = False
+) -> RunStats:
     """Run the agent once, updating the answer box and the trace as it goes.
 
     Answers from the model alone are shown in yellow as "unverified",
@@ -118,9 +121,20 @@ def run_and_show(cfg: HarnessConfig, answer_box, trace_box=None, verified: bool 
             answer_box.warning("**Unverified answer**\n\n" + (event.detail or "(empty answer)"))
         elif event.kind in ("stopped", "error"):
             answer_box.error(f"{event.title}. {event.detail}")
-        if trace_box is not None:
-            label = f"{ICONS[event.kind]} Step {event.step} · {event.title}"
-            with trace_box.expander(label, expanded=event.kind in ("blocked", "error")):
+        if trace_box is None:
+            continue
+        label = f"{ICONS[event.kind]} Step {event.step} · {event.title}"
+        expanded = event.kind in ("blocked", "error")
+        if show_code:  # step on the left, the code that ran on the right
+            step_col, code_col = trace_box.columns([2, 3], gap="medium")
+            with step_col.expander(label, expanded=expanded):
+                st.text(event.detail or "—")
+            step_col.caption(explain(event))
+            filename, code = code_for(event)
+            code_col.caption(f"🧩 `{filename}`")
+            code_col.code(code, language="python", wrap_lines=True, height=min(90 + 26 * code.count("\n"), 320))
+        else:
+            with trace_box.expander(label, expanded=expanded):
                 st.text(event.detail or "—")
     st.session_state.runs.insert(0, (task, cfg, stats))
     return stats
@@ -157,23 +171,26 @@ elif run_clicked and compare:
         st.caption("The same model with tools, instructions, safety checks and an audit trail.")
         harness_answer = st.empty()
         harness_score = st.container()
-        st.markdown("**🔍 Audit trail**")
-        harness_trace = st.container()
-
-    with left:
-        alone_stats = run_and_show(alone_cfg, alone_answer, verified=False)  # no trace: one call, no tools
-        with alone_score:
-            scorecard(alone_stats)
-    with right:
-        harness_stats = run_and_show(harness_cfg, harness_answer, harness_trace)
-        with harness_score:
-            scorecard(harness_stats)
 
     st.info(
         "**Same model, same question.** The difference is the harness: the software around the "
         "model that gives it access to the right data, sets the rules, blocks risky actions "
         "and records everything it did."
     )
+    st.subheader("🔍 Audit trail of AI + harness")
+    head_step, head_code = st.columns([2, 3], gap="medium")
+    head_step.markdown("**What happened** (click a step for details)")
+    head_code.markdown("**The code that ran**")
+    harness_trace = st.container()
+
+    with left:
+        alone_stats = run_and_show(alone_cfg, alone_answer, verified=False)  # no trace: one call, no tools
+        with alone_score:
+            scorecard(alone_stats)
+    with right:
+        harness_stats = run_and_show(harness_cfg, harness_answer, harness_trace, show_code=True)
+        with harness_score:
+            scorecard(harness_stats)
 
 elif run_clicked:
     left, right = st.columns(2)
